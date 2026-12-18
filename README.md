@@ -4,12 +4,16 @@ A small agent that watches the issues in a review repo and moves the real ones i
 
 Every `POLL_SECONDS` it looks at the open issues in the review repo:
 
-- **New issue** (no `reviewing` or `solving` label): a triage agent reads the main repo checkout and the main repo's open issues, then decides.
-  - Move: an issue is opened in the main repo (no labels) and the review issue is labelled `solving`.
-  - Hold: the review issue is labelled `reviewing` and nothing is moved. Duplicates, unclear reports, plain questions and anything that needs a human land here.
+- **New issue** (none of the three labels below): a triage agent reads the main repo checkout and the main repo's open issues, then decides.
+  - Move: an issue is opened in the main repo (no labels) and the review issue is labelled `solving`. This is only for defects with a contained fix that needs no product decision.
+  - Hold: the review issue is labelled `reviewing` and nothing is moved. `reviewing` is the polite "not right now": feature requests, behaviour changes, and fixes that would need something new built all land here, along with duplicates and unclear reports.
+  - Question: the docs agent answers it and the issue is labelled `awaiting user`. If the docs don't cover it, the triage agent writes it up for the main repo as "Missing documentation for ..." and the issue is labelled `solving`.
 - **New issue or new comment from someone else**: a docs agent replies if there is a question the documentation answers, following `rules.md`.
+- **`awaiting user` issue**: when its author confirms the answer settled it, the issue is closed. If they say it didn't help, or it turns out to be a problem with the product, the triage agent writes it up for the main repo ("Bug: ..." or "Missing documentation for ...") and the label changes to `solving`. Only the author's confirmation closes an issue.
 
-To have a held issue triaged again, remove its `reviewing` label.
+Issues opened in the main repo are titled `[review-repo-name#12] ...` and their first line links back to the review issue.
+
+To have an issue triaged again, remove its `reviewing`, `solving` or `awaiting user` label.
 
 ## How the code stays private
 
@@ -20,7 +24,7 @@ There are two agents with different access, and the split is enforced by the pro
 | Triage agent | the main repo checkout | the main repo issue only |
 | Docs agent | a copy of `DOCS_PATHS`, kept outside the checkout | review repo comments |
 
-The triage agent's only effect on the review repo is which of the two labels is applied. The docs agent runs with `claude --restricted` in the docs copy, which blocks reads outside that folder and removes every tool that runs commands or reaches the network. `rules.md` then governs what it says about the docs it can see.
+The triage agent's only effect on the review repo is which label is applied. The docs agent runs with `claude --restricted` in the docs copy, which blocks reads outside that folder and removes every tool that runs commands or reaches the network. `rules.md` then governs what it says about the docs it can see.
 
 So what `DOCS_PATHS` points at is what can be made public. Check it holds no internal design notes.
 
@@ -36,7 +40,7 @@ As the bot's Linux user:
 6. Try it without changing anything on GitHub: `DRY_RUN=1 python3 agent.py --once`
 7. Install the service: see the comments at the top of `github-transfer.service`.
 
-On first start, every open review issue without one of the two labels is triaged.
+On first start, every open review issue without one of the three labels is triaged.
 
 ## Files
 
