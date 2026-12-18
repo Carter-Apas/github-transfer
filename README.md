@@ -1,32 +1,31 @@
 # github-transfer
 
-A small agent that watches the issues in a review repo and moves the real ones into the main repo.
+A small agent that watches the issues in a review repo, answers questions, and moves the real problems into the main repo.
 
-Every `POLL_SECONDS` it looks at the open issues in the review repo:
+Every `POLL_SECONDS` it looks at the open issues in the review repo. For each new issue, and each new comment from someone else, one agent reads the main repo checkout and picks an action:
 
-- **New issue** (none of the three labels below): a triage agent reads the main repo checkout and the main repo's open issues, then decides.
-  - Move: an issue is opened in the main repo (no labels) and the review issue is labelled `solving`. This is only for defects with a contained fix that needs no product decision.
-  - Hold: the review issue is labelled `reviewing` and nothing is moved. `reviewing` is the polite "not right now": feature requests, behaviour changes, and fixes that would need something new built all land here, along with duplicates and unclear reports.
-  - Question: the docs agent answers it and the issue is labelled `awaiting user`. If the docs don't cover it, the triage agent writes it up for the main repo as "Missing documentation for ..." and the issue is labelled `solving`.
-- **New issue or new comment from someone else**: a docs agent replies if there is a question the documentation answers, following `rules.md`.
-- **`awaiting user` issue**: when its author confirms the answer settled it, the issue is closed. If they say it didn't help, or it turns out to be a problem with the product, the triage agent writes it up for the main repo ("Bug: ..." or "Missing documentation for ...") and the label changes to `solving`. Only the author's confirmation closes an issue.
+| Action | What happens | Review label |
+|---|---|---|
+| Move | An issue is opened in the main repo (no labels). Only for defects with a contained fix, and for gaps in the documentation. | `solving` |
+| Hold | Nothing is moved. The polite "not right now": feature requests, behaviour changes, fixes that need something new built, duplicates, unclear reports. | `reviewing` |
+| Answer | The agent replies to a usage question. | `awaiting user` |
+| Close | The author of an `awaiting user` issue confirmed the answer settled it. Only the author's confirmation counts. | closed |
+
+It can post a reply with any action. A later comment can change the outcome: if an answer didn't work, the issue is usually moved as a bug or a documentation gap. Once an issue is `solving` it stays there.
 
 Issues opened in the main repo are titled `[review-repo-name#12] ...` and their first line links back to the review issue.
 
-To have an issue triaged again, remove its `reviewing`, `solving` or `awaiting user` label.
+To have an issue looked at from scratch, remove its `reviewing`, `solving` or `awaiting user` label.
 
-## How the code stays private
+## What keeps the code private
 
-There are two agents with different access, and the split is enforced by the program, not by the prompt:
+The agent reads the private code so its answers are correct, and `rules.md` (its system prompt) tells it what it may say publicly: how to use the product, never how it is built. That is an instruction, not a hard barrier. A cleverly written issue could talk the agent into saying more than it should, so read its early replies and keep `rules.md` tight.
 
-| | Can read | Its text goes to |
-|---|---|---|
-| Triage agent | the main repo checkout | the main repo issue only |
-| Docs agent | a copy of `DOCS_PATHS`, kept outside the checkout | review repo comments |
+What is enforced by the program:
 
-The triage agent's only effect on the review repo is which label is applied. The docs agent runs with `claude --restricted` in the docs copy, which blocks reads outside that folder and removes every tool that runs commands or reaches the network. `rules.md` then governs what it says about the docs it can see.
-
-So what `DOCS_PATHS` points at is what can be made public. Check it holds no internal design notes.
+- The agent can only read files inside the main repo checkout. It cannot run commands, fetch URLs or write anything (`claude --restricted` with only the read tools).
+- It returns a decision; the script makes every change on GitHub.
+- Its write-up of a moved issue goes only to the main repo. Only the `reply` field is posted to the review repo.
 
 ## Setup on the VM
 
@@ -40,13 +39,13 @@ As the bot's Linux user:
 6. Try it without changing anything on GitHub: `DRY_RUN=1 python3 agent.py --once`
 7. Install the service: see the comments at the top of `github-transfer.service`.
 
-On first start, every open review issue without one of the three labels is triaged.
+On first start, every open review issue without one of the three labels is handled.
 
 ## Files
 
 - `agent.py`: the whole program (standard library only).
-- `rules.md`: what the docs agent may and may not say. Edit freely; it is read on every reply.
+- `rules.md`: the agent's instructions: how to choose an action and what it may say publicly. It is read on every run, so edits take effect immediately.
 - `.env.example`: settings.
 - `github-transfer.service`: systemd user unit to keep it running.
 
-State (last comment seen per issue, and the docs copy) lives in `~/.local/state/github-transfer`.
+State (last comment seen per issue) lives in `~/.local/state/github-transfer`.
