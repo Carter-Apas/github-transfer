@@ -1,0 +1,23 @@
+# systemd user unit. Install as the bot's Linux user:
+#   mkdir -p ~/.config/systemd/user
+#   cp github-transfer.service ~/.config/systemd/user/
+#   systemctl --user daemon-reload
+#   systemctl --user enable --now github-transfer
+#   sudo loginctl enable-linger "$USER"     # keep it running with nobody logged in
+#   journalctl --user -u github-transfer -f # logs
+[Unit]
+Description=Review repo to main repo issue agent
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+# Adjust if the project is not cloned to ~/github-transfer
+WorkingDirectory=%h/github-transfer
+ExecStart=/usr/bin/env python3 %h/github-transfer/agent.py
+# gh and claude must be on this PATH
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+Restart=always
+RestartSec=30
+
+[Install]
+WantedBy=default.target
