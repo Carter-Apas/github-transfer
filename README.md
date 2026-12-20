@@ -71,8 +71,8 @@ What is enforced by the program:
 
 As the bot's Linux user:
 
-1. Install `gh`, `claude` (Claude Code) and Python 3.10+.
-2. `gh auth login` as the bot's GitHub account. It needs to write issues in both repos and read the main repo.
+1. Install `gh` 2.48 or later (Ubuntu's own package is too old: use GitHub's apt repository), `claude` (Claude Code) and Python 3.10+.
+2. Create two fine-grained tokens for the bot's GitHub account, one per repo (the repos can be in different organizations): for the review repo, Issues read/write; for the main repo, Issues read/write and Contents read-only. They go in `.env` as `REVIEW_GH_TOKEN` and `MAIN_GH_TOKEN`; every `gh` call and the main repo's `git pull` use the matching one, so no `gh auth login` is needed.
 3. Sign Claude Code in for unattended use: `claude setup-token`, or set `ANTHROPIC_API_KEY`.
 4. Clone the main repo, and clone this project to `~/github-transfer`.
 5. `cp .env.example .env` and fill it in.

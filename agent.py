@@ -56,6 +56,9 @@ def env(name: str, default: str | None = None) -> str:
 REVIEW_REPO = env("REVIEW_REPO")                    # owner/name
 MAIN_REPO = env("MAIN_REPO")                        # owner/name
 MAIN_REPO_PATH = Path(env("MAIN_REPO_PATH")).expanduser().resolve()
+# One fine-grained token per repo, since they live in different organizations.
+REVIEW_TOKEN = env("REVIEW_GH_TOKEN")               # review repo: Issues read/write
+MAIN_TOKEN = env("MAIN_GH_TOKEN")                   # main repo: Issues read/write, Contents read
 STATE_DIR = Path(env("STATE_DIR", "~/.local/state/github-transfer")).expanduser()
 POLL_SECONDS = int(env("POLL_SECONDS", "120"))
 MODEL = env("MODEL", "claude-opus-5-5")
@@ -72,25 +75,33 @@ STATE_FILE = STATE_DIR / "state.json"
 
 # --- shell helpers ----------------------------------------------------------
 
+TOKEN_VARS = {"REVIEW_GH_TOKEN", "MAIN_GH_TOKEN", "GH_TOKEN", "GITHUB_TOKEN"}
+
+
 def run(cmd: list[str], *, stdin: str | None = None, cwd: Path | None = None,
-        timeout: int = 120) -> str:
+        timeout: int = 120, token: str | None = None) -> str:
+    # No child process sees the tokens, except gh/git, given just the one it needs.
+    child_env = {k: v for k, v in os.environ.items() if k not in TOKEN_VARS}
+    if token:
+        child_env["GH_TOKEN"] = token
     result = subprocess.run(cmd, input=stdin, cwd=cwd, timeout=timeout,
-                            capture_output=True, text=True)
+                            capture_output=True, text=True, env=child_env)
     if result.returncode != 0:
         raise RuntimeError(f"{' '.join(cmd[:4])}... failed: {result.stderr.strip()[:500]}")
     return result.stdout
 
 
-def gh_json(*args: str):
-    return json.loads(run(["gh", *args]))
+def gh_json(*args: str, token: str):
+    return json.loads(run(["gh", *args], token=token))
 
 
 def gh_pages(path: str) -> list[dict]:
-    pages = gh_json("api", "--paginate", "--slurp", path)
+    """Paginated GET on the review repo."""
+    pages = gh_json("api", "--paginate", "--slurp", path, token=REVIEW_TOKEN)
     return [item for page in pages for item in page]
 
 
-def gh_write(description: str, *args: str, stdin: str | None = None) -> str:
+def gh_write(description: str, *args: str, token: str, stdin: str | None = None) -> str:
     """Every change this program makes on GitHub goes through here."""
     if DRY_RUN:
         log.info("[dry-run] %s", description)
@@ -98,7 +109,7 @@ def gh_write(description: str, *args: str, stdin: str | None = None) -> str:
             log.info("[dry-run] body:\n%s", stdin)
         return ""
     log.info("%s", description)
-    return run(["gh", *args], stdin=stdin).strip()
+    return run(["gh", *args], stdin=stdin, token=token).strip()
 
 
 # --- the agent ---------------------------------------------------------------
@@ -181,7 +192,8 @@ def set_label(number: int, label: str, current: set[str]) -> None:
     args = ["--add-label", label]
     for old in (current & STATE_LABELS) - {label}:
         args += ["--remove-label", old]
-    gh_write(f"#{number}: label {label}", "issue", "edit", str(number), "--repo", REVIEW_REPO, *args)
+    gh_write(f"#{number}: label {label}", "issue", "edit", str(number), "--repo", REVIEW_REPO, *args,
+             token=REVIEW_TOKEN)
 
 
 def open_main_issue(issue: dict, entry: dict, result: dict) -> None:
@@ -198,6 +210,7 @@ def open_main_issue(issue: dict, entry: dict, result: dict) -> None:
     entry["main_issue"] = gh_write(
         f"#{issue['number']}: open issue in {MAIN_REPO}: {title}",
         "issue", "create", "--repo", MAIN_REPO, "--title", title, "--body-file", "-", stdin=body,
+        token=MAIN_TOKEN,
     ) or "dry-run"
 
 
@@ -208,7 +221,7 @@ def close_if_main_closed(issue: dict, entry: dict, labels: set[str], main_issues
         return False
     if any(str(i["number"]) == url.rsplit("/", 1)[-1] for i in main_issues()):
         return False  # still open
-    info = gh_json("issue", "view", url, "--json", "state,stateReason")
+    info = gh_json("issue", "view", url, "--json", "state,stateReason", token=MAIN_TOKEN)
     if info["state"] != "CLOSED":
         return False
     # The main repo is private: say what happened, never link to it.
@@ -222,7 +235,7 @@ def close_if_main_closed(issue: dict, entry: dict, labels: set[str], main_issues
             "If you still see the problem later on, please open a new issue.")
     gh_write(f"#{issue['number']}: close, main issue closed ({reason})",
              "issue", "close", str(issue["number"]), "--repo", REVIEW_REPO,
-             "--reason", reason, "--comment", comment)
+             "--reason", reason, "--comment", comment, token=REVIEW_TOKEN)
     return True
 
 
@@ -245,7 +258,8 @@ def handle(issue: dict, entry: dict, labels: set[str], main_issues, me: str) -> 
 
     if result["reply"].strip() and from_someone_else:
         gh_write(f"#{number}: reply", "issue", "comment", str(number),
-                 "--repo", REVIEW_REPO, "--body-file", "-", stdin=result["reply"].strip())
+                 "--repo", REVIEW_REPO, "--body-file", "-", stdin=result["reply"].strip(),
+                 token=REVIEW_TOKEN)
     entry["last_comment_id"] = last_id
 
     # Once an issue is "solving" it stays there; everything else can still change.
@@ -260,14 +274,17 @@ def handle(issue: dict, entry: dict, labels: set[str], main_issues, me: str) -> 
     elif (action == "close" and LABEL_AWAITING in labels
           and latest["login"] == issue["user"]["login"]):  # only the author can confirm
         gh_write(f"#{number}: close, author confirmed", "issue", "close", str(number),
-                 "--repo", REVIEW_REPO, "--reason", "completed")
+                 "--repo", REVIEW_REPO, "--reason", "completed", token=REVIEW_TOKEN)
     elif is_new_issue:  # a new issue always ends up with a label
         set_label(number, LABEL_REVIEWING, labels)
 
 
 def poll(state: dict, me: str) -> None:
     try:
-        run(["git", "-C", str(MAIN_REPO_PATH), "pull", "--ff-only", "--quiet"], timeout=300)
+        # Authenticate the pull with the main token through gh, whatever git is configured with.
+        run(["git", "-C", str(MAIN_REPO_PATH), "-c", "credential.helper=",
+             "-c", "credential.helper=!gh auth git-credential",
+             "pull", "--ff-only", "--quiet"], timeout=300, token=MAIN_TOKEN)
     except Exception as e:  # stale context is better than no agent
         log.warning("could not update %s: %s", MAIN_REPO_PATH, e)
     issues = [i for i in gh_pages(f"repos/{REVIEW_REPO}/issues?state=open&per_page=100&direction=asc")
@@ -277,7 +294,8 @@ def poll(state: dict, me: str) -> None:
     def main_issues() -> list[dict]:
         if not cache:
             cache.append(gh_json("issue", "list", "--repo", MAIN_REPO, "--state", "open",
-                                 "--limit", "500", "--json", "number,title,body"))
+                                 "--limit", "500", "--json", "number,title,body",
+                                 token=MAIN_TOKEN))
         return cache[0]
 
     handled = 0
@@ -325,14 +343,14 @@ def main() -> None:
     if not (MAIN_REPO_PATH / ".git").exists():
         sys.exit(f"MAIN_REPO_PATH {MAIN_REPO_PATH} is not a git checkout")
     STATE_DIR.mkdir(parents=True, exist_ok=True)
-    me = gh_json("api", "user")["login"]
+    me = gh_json("api", "user", token=REVIEW_TOKEN)["login"]  # who posts on the review repo
     log.info("running as @%s: %s -> %s every %ss%s", me, REVIEW_REPO, MAIN_REPO,
              POLL_SECONDS, " (dry run)" if DRY_RUN else "")
     for name, color in ((LABEL_REVIEWING, "fbca04"), (LABEL_SOLVING, "0e8a16"),
                         (LABEL_AWAITING, "1d76db")):
         try:
             gh_write(f"ensure label {name}", "label", "create", name,
-                     "--repo", REVIEW_REPO, "--color", color)
+                     "--repo", REVIEW_REPO, "--color", color, token=REVIEW_TOKEN)
         except RuntimeError:
             pass  # already exists
 
