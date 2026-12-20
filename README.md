@@ -6,16 +6,56 @@ Every `POLL_SECONDS` it looks at the open issues in the review repo. For each ne
 
 | Action | What happens | Review label |
 |---|---|---|
-| Move | An issue is opened in the main repo (no labels). Only for defects with a contained fix, and for gaps in the documentation. | `solving` |
+| Move | An issue is opened in the main repo (no labels; priority is set by a separate agent). Only for outages, defects with a contained fix, and gaps in the documentation. A workaround, if there is one, goes in the main-repo issue. | `solving` |
 | Hold | Nothing is moved. The polite "not right now": feature requests, behaviour changes, fixes that need something new built, duplicates, unclear reports. | `reviewing` |
 | Answer | The agent replies to a usage question. | `awaiting user` |
 | Close | The author of an `awaiting user` issue confirmed the answer settled it. Only the author's confirmation counts. | closed |
 
 It can post a reply with any action. A later comment can change the outcome: if an answer didn't work, the issue is usually moved as a bug or a documentation gap. Once an issue is `solving` it stays there.
 
+When an issue the agent opened in the main repo is closed there, by a pull request or by hand, the agent comments on the review issue and closes it too. The comment never links to the main repo. This relies on the state file, which records the main-repo issue for each review issue.
+
 Issues opened in the main repo are titled `[review-repo-name#12] ...` and their first line links back to the review issue.
 
 To have an issue looked at from scratch, remove its `reviewing`, `solving` or `awaiting user` label.
+
+## Flow
+
+Rounded, shaded steps are labels put on the review issue.
+
+```mermaid
+flowchart TD
+    start([Start]) --> made[User issue made]
+    made --> found[Transfer agent monitor finds issue]
+    found --> isQuestion{Is this a question<br>or misunderstanding?}
+
+    isQuestion -- Yes --> inDocs{Does the documentation<br>already cover it?}
+    inDocs -- Yes --> respond[Respond to question]
+    respond --> awaiting(Awaiting user)
+    awaiting --> userReply[User reply]
+    userReply --> settled{Does this close<br>the user's problem?}
+    settled -- Yes --> closeIssue[Close issue]
+    settled -- No --> respond
+
+    inDocs -- No --> respondGap["Respond to question<br>(documentation gap)"]
+    respondGap --> solving(Solving)
+
+    isQuestion -- No --> isDefect{Is it an outage, or a defect<br>with a contained fix?}
+    isDefect -- Yes --> solving
+    isDefect -- No --> reviewing(Reviewing)
+    solving --> createMain["Create issue in main repo<br>(include workaround, if any)"]
+
+    classDef label fill:#e8eefc,stroke:#1d76db
+    class awaiting,solving,reviewing label
+```
+
+The main-repo loop runs separately:
+
+```mermaid
+flowchart LR
+    start([Start]) --> closed[Transfer agent monitor finds<br>main-repo issue closed]
+    closed --> back[Comment on the review issue<br>and close it]
+```
 
 ## What keeps the code private
 
@@ -48,4 +88,4 @@ On first start, every open review issue without one of the three labels is handl
 - `.env.example`: settings.
 - `github-transfer.service`: systemd user unit to keep it running.
 
-State (last comment seen per issue) lives in `~/.local/state/github-transfer`.
+State (last comment seen and main-repo issue, per review issue) lives in `~/.local/state/github-transfer`.

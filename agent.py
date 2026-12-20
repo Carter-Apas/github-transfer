@@ -9,6 +9,9 @@ else, one agent that can read the main repo checkout decides what to do:
   answer  reply to a question, label "awaiting user"
   close   the author confirmed the answer settled it; close the issue
 
+When an issue it opened in the main repo is closed there, it says so on the
+review issue and closes that too.
+
 It may also post a reply with any of these. rules.md is its system prompt and
 decides both the action and what it may say publicly. The agent can only read
 files and return a decision; every change on GitHub is made by this script.
@@ -198,6 +201,31 @@ def open_main_issue(issue: dict, entry: dict, result: dict) -> None:
     ) or "dry-run"
 
 
+def close_if_main_closed(issue: dict, entry: dict, labels: set[str], main_issues) -> bool:
+    """Carry the closing of a main-repo issue back to the review issue it came from."""
+    url = entry.get("main_issue", "")
+    if LABEL_SOLVING not in labels or not url.startswith("https://"):
+        return False
+    if any(str(i["number"]) == url.rsplit("/", 1)[-1] for i in main_issues()):
+        return False  # still open
+    info = gh_json("issue", "view", url, "--json", "state,stateReason")
+    if info["state"] != "CLOSED":
+        return False
+    # The main repo is private: say what happened, never link to it.
+    if info.get("stateReason") == "NOT_PLANNED":
+        reason, comment = "not planned", (
+            "The team has looked into this and closed it without making a change, "
+            "so this issue is now closed as well.")
+    else:
+        reason, comment = "completed", (
+            "The team has finished work on this, so this issue is now closed. "
+            "If you still see the problem later on, please open a new issue.")
+    gh_write(f"#{issue['number']}: close, main issue closed ({reason})",
+             "issue", "close", str(issue["number"]), "--repo", REVIEW_REPO,
+             "--reason", reason, "--comment", comment)
+    return True
+
+
 def handle(issue: dict, entry: dict, labels: set[str], main_issues, me: str) -> None:
     number = issue["number"]
     is_new_issue = not labels & STATE_LABELS
@@ -257,6 +285,11 @@ def poll(state: dict, me: str) -> None:
         key = str(issue["number"])
         entry = state.setdefault(key, {})
         labels = {l["name"] for l in issue["labels"]}
+        try:
+            if close_if_main_closed(issue, entry, labels, main_issues):
+                continue
+        except Exception as e:
+            log.warning("#%s: could not check its main issue: %s", key, e)
         if labels & STATE_LABELS and issue["updated_at"] == entry.get("updated_at"):
             continue
         if handled >= MAX_ISSUES_PER_POLL:
