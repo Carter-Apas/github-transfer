@@ -77,7 +77,7 @@ As the bot's Linux user:
 4. Clone the main repo, and clone this project to `~/github-transfer`.
 5. `cp .env.example .env` and fill it in.
 6. Try it without changing anything on GitHub: `DRY_RUN=1 python3 agent.py --once`
-7. Install the service: `./deploy.sh`. Run it again after any change to update: it pulls, refreshes the systemd unit and restarts the service if needed. To keep it running with nobody logged in: `sudo loginctl enable-linger "$USER"`.
+7. Install the service: `./deploy.sh`. Run it again after any change to update: it pulls, refreshes the systemd unit and restarts the service if needed. The first time, it asks for sudo to turn on lingering, which keeps the service running with nobody logged in.
 
 On first start, every open review issue without one of the three labels is handled.
 

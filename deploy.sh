@@ -3,6 +3,8 @@
 #
 # Pulls this repo, installs the systemd user unit if it is missing or changed,
 # and restarts the service when anything new arrived or it is not running.
+# In a terminal it also turns on lingering (with sudo) if it is off, so the
+# service keeps running after you log out.
 # rules.md is read on every agent run, so a change to it alone needs no restart.
 #
 # Usage: ./deploy.sh [--no-pull]
@@ -53,7 +55,13 @@ main() {
   fi
 
   if [ "$(loginctl show-user "$USER" -p Linger --value 2>/dev/null)" != yes ]; then
-    echo "Note: the service stops when you log out. To keep it running: sudo loginctl enable-linger $USER"
+    if [ -t 0 ]; then
+      echo "Enabling lingering so $name keeps running when you log out (needs sudo)..."
+      sudo loginctl enable-linger "$USER" \
+        || echo "Could not enable lingering: run sudo loginctl enable-linger $USER" >&2
+    else
+      echo "Note: the service stops when you log out. To keep it running: sudo loginctl enable-linger $USER"
+    fi
   fi
   echo "Logs: journalctl --user -u $name -f"
 }
