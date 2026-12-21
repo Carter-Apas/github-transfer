@@ -77,7 +77,7 @@ As the bot's Linux user:
 4. Clone the main repo, and clone this project to `~/github-transfer`.
 5. `cp .env.example .env` and fill it in.
 6. Try it without changing anything on GitHub: `DRY_RUN=1 python3 agent.py --once`
-7. Install the service: see the comments at the top of `github-transfer.service`.
+7. Install the service: `./deploy.sh`. Run it again after any change to update: it pulls, refreshes the systemd unit and restarts the service if needed. To keep it running with nobody logged in: `sudo loginctl enable-linger "$USER"`.
 
 On first start, every open review issue without one of the three labels is handled.
 
@@ -87,5 +87,6 @@ On first start, every open review issue without one of the three labels is handl
 - `rules.md`: the agent's instructions: how to choose an action and what it may say publicly. It is read on every run, so edits take effect immediately.
 - `.env.example`: settings.
 - `github-transfer.service`: systemd user unit to keep it running.
+- `deploy.sh`: installs or updates the service (pull, refresh unit, restart if needed).
 
 State (last comment seen and main-repo issue, per review issue) lives in `~/.local/state/github-transfer`.

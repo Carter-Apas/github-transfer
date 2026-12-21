@@ -1,4 +1,4 @@
-# systemd user unit. Install as the bot's Linux user:
+# systemd user unit. Install or update with ./deploy.sh, or by hand as the bot's Linux user:
 #   mkdir -p ~/.config/systemd/user
 #   cp github-transfer.service ~/.config/systemd/user/
 #   systemctl --user daemon-reload
