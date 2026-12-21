@@ -88,5 +88,6 @@ On first start, every open review issue without one of the three labels is handl
 - `.env.example`: settings.
 - `github-transfer.service`: systemd user unit to keep it running.
 - `deploy.sh`: installs or updates the service (pull, refresh unit, restart if needed).
+- `uninstall.sh`: stops the service and removes the unit. The checkout, `.env` and state are kept, so `./deploy.sh` brings it back.
 
 State (last comment seen and main-repo issue, per review issue) lives in `~/.local/state/github-transfer`.
