@@ -231,8 +231,10 @@ def close_if_main_closed(issue: dict, entry: dict, labels: set[str], main_issues
             "so this issue is now closed as well.")
     else:
         reason, comment = "completed", (
-            "The team has finished work on this, so this issue is now closed. "
-            "If you still see the problem later on, please open a new issue.")
+            # Closed means merged, not shipped: promise the next release, not "now".
+            "The team has finished work on this, and the change will be available in "
+            "the next release, so this issue is now closed. If you still see the "
+            "problem after updating to that release, please open a new issue.")
     gh_write(f"#{issue['number']}: close, main issue closed ({reason})",
              "issue", "close", str(issue["number"]), "--repo", REVIEW_REPO,
              "--reason", reason, "--comment", comment, token=REVIEW_TOKEN)

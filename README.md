@@ -13,7 +13,7 @@ Every `POLL_SECONDS` it looks at the open issues in the review repo. For each ne
 
 It can post a reply with any action. A later comment can change the outcome: if an answer didn't work, the issue is usually moved as a bug or a documentation gap. Once an issue is `solving` it stays there.
 
-When an issue the agent opened in the main repo is closed there, by a pull request or by hand, the agent comments on the review issue and closes it too. The comment never links to the main repo. This relies on the state file, which records the main-repo issue for each review issue.
+When an issue the agent opened in the main repo is closed there, by a pull request or by hand, the agent comments on the review issue and closes it too. A closed main-repo issue means the work is merged, not released, so the comment says the change will be available in the next release rather than that it is fixed now. The comment never links to the main repo. This relies on the state file, which records the main-repo issue for each review issue.
 
 Issues opened in the main repo are titled `[review-repo-name#12] ...` and their first line links back to the review issue.
 
